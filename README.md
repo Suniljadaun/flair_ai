@@ -2,7 +2,7 @@
 
 Closed-loop P&C Homeowners (HO-3) AI combining **Change-Time AI SDLC Regulatory Governance (Loop A)** and **Run-Time Claims FNOL-to-Settlement Guardrails (Loop B)** — engineered to run locally at **$0 cost** using Python standard library while mirroring enterprise production contracts.
 
-Built for the **Flarre AI Inc Hackathon 2026** by **Sunil Jadaun**.
+Built for the **Flarre AI Inc Hackathon 2026** by **Sunil Kumar**.
 
 ## Architecture Overview
 
