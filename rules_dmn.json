@@ -1,0 +1,143 @@
+{
+  "schema": "ruleguard-dmn-decision-table/v1",
+  "hit_policy": "FIRST",
+  "description": "Declarative P&C Homeowners (HO-3) coverage, deductible, and sub-limit decision tables. Editable by Product Analysts or Loop A AI SDLC Agents without touching Python code.",
+  "versions": {
+    "v1": {
+      "version_id": "v1",
+      "effective_start": "2025-01-01",
+      "effective_end": "2026-06-30",
+      "circular_ref": "ISO-BASE-2025",
+      "rules": [
+        {
+          "rule_id": "R-V1-01",
+          "peril_category": "sewer_backup",
+          "required_endorsement_prefix": "HO 04 95",
+          "covered": true,
+          "governing_form": "HO 04 95 01 25",
+          "deductible_mode": "FLAT",
+          "deductible_value": 500.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 5000.0,
+          "note": "HO 04 95 v1 overrides base A.3.b sewer/drain exclusion ($5k cap, $500 ded)."
+        },
+        {
+          "rule_id": "R-V1-02",
+          "peril_category": "sewer_backup",
+          "required_endorsement_prefix": null,
+          "covered": false,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "NONE",
+          "deductible_value": 0.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 0.0,
+          "note": "Sewer/drain backup excluded under HO 00 03 A.3.b when HO 04 95 is absent."
+        },
+        {
+          "rule_id": "R-V1-03",
+          "peril_category": "windstorm",
+          "required_endorsement_prefix": "HO 03 51",
+          "covered": true,
+          "governing_form": "HO 03 51 05 13",
+          "deductible_mode": "PCT_COVERAGE_A",
+          "deductible_value": 0.02,
+          "sublimit_mode": "COVERAGE_A",
+          "sublimit_value": null,
+          "note": "Windstorm/Hail 2% Coverage A percentage deductible under HO 03 51."
+        },
+        {
+          "rule_id": "R-V1-04",
+          "peril_category": "windstorm",
+          "required_endorsement_prefix": null,
+          "covered": true,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "FLAT",
+          "deductible_value": 1000.0,
+          "sublimit_mode": "COVERAGE_A",
+          "sublimit_value": null,
+          "note": "Standard base flat deductible ($1,000) for windstorm."
+        },
+        {
+          "rule_id": "R-V1-05",
+          "peril_category": "surface_flood",
+          "required_endorsement_prefix": null,
+          "covered": false,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "NONE",
+          "deductible_value": 0.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 0.0,
+          "note": "Surface water flood excluded under HO 00 03 A.3.a; HO 04 95 preserves exclusion."
+        }
+      ]
+    },
+    "v2": {
+      "version_id": "v2",
+      "effective_start": "2026-07-01",
+      "effective_end": "2027-12-31",
+      "circular_ref": "TX-DOI-2026-07",
+      "rules": [
+        {
+          "rule_id": "R-V2-01",
+          "peril_category": "sewer_backup",
+          "required_endorsement_prefix": "HO 04 95",
+          "covered": true,
+          "governing_form": "HO 04 95 07 26",
+          "deductible_mode": "FLAT",
+          "deductible_value": 1000.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 10000.0,
+          "note": "TX-DOI-2026-07 mandates $10k water-backup sub-limit floor and $1k deductible."
+        },
+        {
+          "rule_id": "R-V2-02",
+          "peril_category": "sewer_backup",
+          "required_endorsement_prefix": null,
+          "covered": false,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "NONE",
+          "deductible_value": 0.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 0.0,
+          "note": "Sewer/drain backup excluded under HO 00 03 A.3.b when HO 04 95 is absent."
+        },
+        {
+          "rule_id": "R-V2-03",
+          "peril_category": "windstorm",
+          "required_endorsement_prefix": "HO 03 51",
+          "covered": true,
+          "governing_form": "HO 03 51 05 13",
+          "deductible_mode": "PCT_COVERAGE_A",
+          "deductible_value": 0.02,
+          "sublimit_mode": "COVERAGE_A",
+          "sublimit_value": null,
+          "note": "Windstorm/Hail 2% Coverage A percentage deductible under HO 03 51."
+        },
+        {
+          "rule_id": "R-V2-04",
+          "peril_category": "windstorm",
+          "required_endorsement_prefix": null,
+          "covered": true,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "FLAT",
+          "deductible_value": 1000.0,
+          "sublimit_mode": "COVERAGE_A",
+          "sublimit_value": null,
+          "note": "Standard base flat deductible ($1,000) for windstorm."
+        },
+        {
+          "rule_id": "R-V2-05",
+          "peril_category": "surface_flood",
+          "required_endorsement_prefix": null,
+          "covered": false,
+          "governing_form": "HO 00 03 05 11",
+          "deductible_mode": "NONE",
+          "deductible_value": 0.0,
+          "sublimit_mode": "FIXED",
+          "sublimit_value": 0.0,
+          "note": "Surface water flood excluded under HO 00 03 A.3.a; HO 04 95 preserves exclusion."
+        }
+      ]
+    }
+  }
+}

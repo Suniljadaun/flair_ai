@@ -1,15 +1,18 @@
 """
 mcp_rules.py — Deterministic MCP-Style Execution Layer & Loop A / Loop B Orchestrator.
 
-Separates probabilistic retrieval from hard deterministic insurance rules ("Answers vs Execution"):
+Upgraded with Declarative DMN Decision-Table Evaluation (`rules_dmn.json`) so product
+analysts and Loop A AI SDLC agents patch versioned JSON rule tables instead of raw Python:
   - Unit-semantics normalization guardrail (prevents $ thousands vs $ raw 1000x errors)
   - Out-of-sequence / backdated endorsement detector
   - NAIC Model 902 Section 7A form-of-record citation validator (zero phantom ISO forms)
-  - Deterministic deductible, percentage wind deductible, and sub-limit payout calculator
+  - Declarative DMN decision-table evaluator (FIRST hit policy) for payout/deductible math
   - Loop A: Change-Time AI SDLC Regulatory Drift & v1 -> v2 Regression Harness
   - Loop B: Run-Time Claims FNOL-to-Settlement Guardrail with Temporal-style audit steps
 """
 
+import json
+import os
 from typing import Dict, List, Optional
 
 from kg_engine import (
@@ -24,6 +27,20 @@ from policy_data import (
     ClaimCase,
     PolicyProvision,
 )
+
+
+# ---------------------------------------------------------------------------
+# DECLARATIVE DMN DECISION-TABLE LOADER (GoRules / DMN FIRST Hit Policy)
+# ---------------------------------------------------------------------------
+_DMN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules_dmn.json")
+
+
+def load_dmn_tables(path: str = _DMN_PATH) -> Dict:
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)["versions"]
+
+
+DMN_VERSIONS: Dict = load_dmn_tables()
 
 
 # ---------------------------------------------------------------------------
@@ -91,93 +108,81 @@ def tool_calculate_payout(
     rule_cfg: Dict,
 ) -> Dict:
     """
-    MCP Tool 4: Pure deterministic P&C payout math (flat deductible, percentage wind
-    deductible, and endorsement sub-limit cap). Never performed by an LLM.
+    MCP Tool 4: Declarative DMN Decision-Table Evaluator (FIRST hit policy).
+    Evaluates versioned rules from `rules_dmn.json` with zero hardcoded peril branches.
     """
-    peril = claim.peril_category
-    formula_steps: List[str] = []
+    ver_id = rule_cfg["version_id"]
+    dmn_ver = DMN_VERSIONS[ver_id]
 
-    if peril == "sewer_backup":
-        has_wb = any(e.startswith("HO 04 95") for e in claim.active_endorsements)
-        if not has_wb:
-            return {
-                "tool": "mcp.calculate_payout",
-                "covered": False,
-                "deductible_usd": 0.0,
-                "sublimit_usd": 0.0,
-                "payout_usd": 0.0,
-                "governing_form": "HO 00 03 05 11",
-                "formula_steps": ["Sewer/drain backup excluded under HO 00 03 A.3.b; no HO 04 95 attached."],
-            }
-        ded = rule_cfg["water_backup_deductible"]
-        sublimit = rule_cfg["water_backup_sublimit"]
-        net_after_ded = max(0.0, normalized_loss_usd - ded)
-        payout = min(net_after_ded, sublimit)
-        formula_steps = [
-            f"Rule Version: {rule_cfg['version_id']} ({rule_cfg['circular_ref']})",
-            f"Governing Endorsement: {rule_cfg['water_backup_form']}",
-            f"Net Loss After Deductible = max(0, ${normalized_loss_usd:,.2f} - ${ded:,.2f}) = ${net_after_ded:,.2f}",
-            f"Capped at Sub-Limit = min(${net_after_ded:,.2f}, ${sublimit:,.2f}) = ${payout:,.2f}",
-        ]
+    matched_rule = None
+    for rule in dmn_ver["rules"]:
+        if rule["peril_category"] != claim.peril_category:
+            continue
+        req_prefix = rule["required_endorsement_prefix"]
+        if req_prefix is None or any(e.startswith(req_prefix) for e in claim.active_endorsements):
+            matched_rule = rule
+            break
+
+    if matched_rule is None:
         return {
             "tool": "mcp.calculate_payout",
-            "covered": True,
-            "deductible_usd": ded,
-            "sublimit_usd": sublimit,
-            "payout_usd": round(payout, 2),
-            "governing_form": rule_cfg["water_backup_form"],
-            "formula_steps": formula_steps,
+            "dmn_rule_id": None,
+            "covered": None,
+            "deductible_usd": 0.0,
+            "sublimit_usd": 0.0,
+            "payout_usd": 0.0,
+            "governing_form": "PENDING_HUMAN_ADJUSTER",
+            "formula_steps": ["No DMN rule matched (unresolved/ambiguous peril); payout held for adjuster."],
         }
 
-    if peril == "windstorm":
-        has_pct = any(e.startswith("HO 03 51") for e in claim.active_endorsements)
-        if has_pct:
-            ded = round(claim.coverage_a_limit * rule_cfg["wind_deductible_pct"], 2)
-            gov_form = "HO 03 51 05 13"
-            formula_steps.append(
-                f"Windstorm 2% Percentage Deductible = 2% x ${claim.coverage_a_limit:,.2f} (Cov A) = ${ded:,.2f}"
-            )
-        else:
-            ded = rule_cfg["base_deductible"]
-            gov_form = "HO 00 03 05 11"
-            formula_steps.append(f"Standard Base Deductible = ${ded:,.2f}")
-        payout = max(0.0, normalized_loss_usd - ded)
-        formula_steps.append(
-            f"Net Payout = max(0, ${normalized_loss_usd:,.2f} - ${ded:,.2f}) = ${payout:,.2f}"
-        )
+    if not matched_rule["covered"]:
         return {
             "tool": "mcp.calculate_payout",
-            "covered": True,
-            "deductible_usd": ded,
-            "sublimit_usd": claim.coverage_a_limit,
-            "payout_usd": round(payout, 2),
-            "governing_form": gov_form,
-            "formula_steps": formula_steps,
-        }
-
-    if peril == "surface_flood":
-        return {
-            "tool": "mcp.calculate_payout",
+            "dmn_rule_id": matched_rule["rule_id"],
             "covered": False,
             "deductible_usd": 0.0,
             "sublimit_usd": 0.0,
             "payout_usd": 0.0,
-            "governing_form": "HO 00 03 05 11",
+            "governing_form": matched_rule["governing_form"],
             "formula_steps": [
-                "Surface water flood excluded under HO 00 03 Section I - Exclusions (A.3.a).",
-                "HO 04 95 Water Backup endorsement explicitly preserves surface flood exclusion.",
+                f"DMN Rule Matched: {matched_rule['rule_id']} ({dmn_ver['circular_ref']})",
+                matched_rule["note"],
                 "Adverse decision -> routed to Human Adjuster with NAIC Model 902 citation bundle.",
             ],
         }
 
+    if matched_rule["deductible_mode"] == "PCT_COVERAGE_A":
+        pct = matched_rule["deductible_value"]
+        ded = round(claim.coverage_a_limit * pct, 2)
+        ded_desc = f"{pct*100:.0f}% x ${claim.coverage_a_limit:,.2f} (Cov A) = ${ded:,.2f}"
+    else:
+        ded = float(matched_rule["deductible_value"])
+        ded_desc = f"Flat Deductible = ${ded:,.2f}"
+
+    if matched_rule["sublimit_mode"] == "COVERAGE_A":
+        sublimit = claim.coverage_a_limit
+    else:
+        sublimit = float(matched_rule["sublimit_value"])
+
+    net_after_ded = max(0.0, normalized_loss_usd - ded)
+    payout = min(net_after_ded, sublimit)
+
+    formula_steps = [
+        f"DMN Rule Matched: {matched_rule['rule_id']} | Version {ver_id} ({dmn_ver['circular_ref']})",
+        f"Governing Form: {matched_rule['governing_form']} | {ded_desc}",
+        f"Net Loss After Deductible = max(0, ${normalized_loss_usd:,.2f} - ${ded:,.2f}) = ${net_after_ded:,.2f}",
+        f"Capped at Sub-Limit = min(${net_after_ded:,.2f}, ${sublimit:,.2f}) = ${payout:,.2f}",
+    ]
+
     return {
         "tool": "mcp.calculate_payout",
-        "covered": None,
-        "deductible_usd": 0.0,
-        "sublimit_usd": 0.0,
-        "payout_usd": 0.0,
-        "governing_form": "PENDING_HUMAN_ADJUSTER",
-        "formula_steps": ["Cause of loss unresolved or endorsement under investigation; payout held."],
+        "dmn_rule_id": matched_rule["rule_id"],
+        "covered": True,
+        "deductible_usd": ded,
+        "sublimit_usd": sublimit,
+        "payout_usd": round(payout, 2),
+        "governing_form": matched_rule["governing_form"],
+        "formula_steps": formula_steps,
     }
 
 
@@ -189,14 +194,6 @@ def adjudicate_claim(
     retriever: TwoStageClauseRetriever,
     force_rule_version: Optional[str] = None,
 ) -> Dict:
-    """
-    Executes the full 5-step Run-Time Claims Guardrail for a single P&C claim:
-      Step 1: TimelyRAG effective-date filter (or forced version during SDLC replay)
-      Step 2: Deterministic MCP unit normalization + Out-of-Sequence endorsement check
-      Step 3: Two-Stage Retrieval (Bi-Encoder -> Cross-Encoder) over governing clauses
-      Step 4: Dual Abstention Gate (missing evidence, OOS backdate, or adverse denial)
-      Step 5: Deterministic MCP payout math + NAIC Model 902 citation validation
-    """
     trace: List[Dict] = []
 
     gov_version, valid_provs, precedence_chain = filter_provisions_by_loss_date(
@@ -258,7 +255,7 @@ def adjudicate_claim(
     else:
         decision = f"AUTO_APPROVE_{active_version.upper()}"
         decision_reason = (
-            f"Covered under {payout_res['governing_form']} ({active_version}); "
+            f"Covered under {payout_res['governing_form']} ({active_version}, DMN {payout_res['dmn_rule_id']}); "
             f"deterministic payout ${payout_res['payout_usd']:,.2f} USD."
         )
 
@@ -295,14 +292,6 @@ def run_sdlc_regulatory_regression(
     retriever: Optional[TwoStageClauseRetriever] = None,
     gate: Optional[StableBetaGraphGate] = None,
 ) -> Dict:
-    """
-    Simulates deploying State DOI Circular TX-DOI-2026-07 (v1 -> v2):
-      1. Runs Stable-Beta Build-Time Graph Quality Gate (mu-pruning + Delta-mu diagnostic).
-      2. Replays every claim under v1 vs v2 to measure exact dollar impact & verify
-         ZERO unintended drift on non-target perils (windstorm, flood, OOS).
-      3. Blocks auto-deploy if any adversarial semantic conflict remains unresolved
-         for BA/Legal sign-off.
-    """
     retriever = retriever or TwoStageClauseRetriever(use_hf_models=False)
     gate = gate or StableBetaGraphGate(dim=8, tau=0.5, seed=42)
     kg_audit = gate.audit_and_prune(INSURANCE_KG_TRIPLES)
@@ -349,7 +338,7 @@ def run_sdlc_regulatory_regression(
 
     return {
         "circular_id": "TX-DOI-2026-07",
-        "patch_summary": "HO 04 95 Water Backup: sub-limit $5,000 -> $10,000 | deductible $500 -> $1,000 (eff. 2026-07-01)",
+        "patch_summary": "DMN Table Update (rules_dmn.json): HO 04 95 sub-limit $5,000 -> $10,000 | ded $500 -> $1,000 (eff. 2026-07-01)",
         "release_gate_status": release_gate,
         "unintended_regressions": unintended_regressions,
         "total_simulated_delta_usd": round(total_delta_usd, 2),
@@ -375,23 +364,11 @@ def run_sdlc_regulatory_regression(
 
 
 if __name__ == "__main__":
-    print("=== LOOP A: AI SDLC REGULATORY DRIFT & REGRESSION (TX-DOI-2026-07) ===")
-    reg = run_sdlc_regulatory_regression()
-    print(f"Release Gate : {reg['release_gate_status']}")
-    print(f"Delta-mu     : {reg['kg_gate_summary']['delta_mu']} | Pruned: {reg['kg_gate_summary']['pruned_count']} | Flagged Conflicts: {reg['kg_gate_summary']['semantic_conflicts_flagged']}")
-    print(f"Regressions  : {reg['unintended_regressions']} unintended")
-    for d in reg["regression_diffs"]:
-        print(
-            f"  {d['claim_id']} ({d['date_of_loss']}, {d['peril']:15s}) | "
-            f"v1=${d['v1_payout_usd']:8,.2f} -> v2=${d['v2_payout_usd']:8,.2f} "
-            f"(delta=${d['delta_usd']:+8,.2f}) | Live={d['live_routed_version']} (${d['live_payout_usd']:,.2f})"
-        )
-
-    print("\n=== LOOP B: LIVE CLAIMS GUARDRAIL VERDICTS ===")
+    print(f"Loaded Declarative DMN Decision Tables: {list(DMN_VERSIONS.keys())}")
     ret = TwoStageClauseRetriever(use_hf_models=False)
     for clm in TEST_CLAIMS:
         out = adjudicate_claim(clm, ret)
         print(
-            f"  {out['claim_id']} | ver={out['governing_version']} | {out['decision']:30s} | "
-            f"payout=${out['payout']['payout_usd']:8,.2f} | NAIC902={out['naic_902_validation']['passed']}"
+            f"  {out['claim_id']} | DMN={str(out['payout']['dmn_rule_id']):7s} | "
+            f"{out['decision']:30s} | payout=${out['payout']['payout_usd']:8,.2f}"
         )
